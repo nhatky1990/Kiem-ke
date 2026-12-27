@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Kiểm kê kho QR</title>
+<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+<style>
+:root{font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:#17212b;background:#f3f6f9}
+*{box-sizing:border-box}body{margin:0}header{background:#173b5e;color:#fff;padding:18px 16px}
+h1{font-size:21px;margin:0 0 4px}header p{margin:0;color:#d7e5f1;font-size:13px}
+main{max-width:900px;margin:0 auto;padding:14px;display:grid;gap:14px}
+.card{background:#fff;border:1px solid #e1e7ed;border-radius:14px;padding:15px;box-shadow:0 2px 8px #102a4309}
+h2{font-size:16px;margin:0 0 12px}.row{display:flex;gap:9px}.row>*{min-width:0;flex:1}
+label{display:block;font-size:13px;font-weight:650;margin:10px 0 5px}
+input,textarea{width:100%;border:1px solid #cbd5df;border-radius:9px;padding:12px;font:inherit;font-size:16px;background:#fff}
+textarea{min-height:65px}button{border:0;border-radius:10px;padding:12px 14px;font-size:15px;font-weight:700;cursor:pointer}
+.primary{background:#1769aa;color:white}.secondary{background:#e8f1f8;color:#17476b}.danger{background:#fff0ef;color:#a52a24}
+.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}.actions button{flex:1}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.stat{background:#f0f5f9;border-radius:10px;padding:11px}.stat b{display:block;font-size:22px}.stat span{font-size:12px;color:#5c6b78}
+#video{width:100%;max-height:300px;background:#101820;border-radius:10px;display:none;object-fit:cover;margin-top:10px}
+#status{font-size:13px;color:#52616d;margin-top:8px;min-height:18px;line-height:1.45}
+.tablewrap{overflow:auto}table{border-collapse:collapse;width:100%;font-size:13px;min-width:650px}th,td{padding:10px 8px;border-bottom:1px solid #e7edf2;text-align:left}th{background:#f4f7fa}
+.empty{text-align:center;color:#71808d;padding:22px}.small{font-size:12px;color:#62717e;line-height:1.5}
+.location{background:#edf6ff;border:1px solid #c9e2f7;padding:12px;border-radius:11px}
+.location strong{display:block;font-size:18px;overflow-wrap:anywhere}.step{font-size:11px;color:#52728a;font-weight:800;letter-spacing:.5px}
+@media(min-width:720px){main{grid-template-columns:1fr 1fr}.wide{grid-column:1/-1}}
+</style>
+</head>
+<body>
+<header><h1>Kiểm kê kho QR</h1><p>Quét vị trí → Quét vật liệu → Nhập số lượng → Lưu</p></header>
+<main>
+<section class="card">
+<h2>1. Vị trí kiểm kê</h2>
+<div class="location"><div class="step">VỊ TRÍ ĐANG KIỂM KÊ</div><strong id="activeLocation">Chưa quét vị trí</strong><div class="small" id="locationHint">Hãy quét QR vị trí trước khi quét vật liệu.</div></div>
+<label for="locationCode">Mã vị trí (có thể nhập thủ công)</label>
+<input id="locationCode" placeholder="Ví dụ: WH/库存/A01-01">
+<div class="actions">
+<button class="primary" id="scanLocation">Quét QR vị trí</button>
+<button class="secondary" id="setLocation">Xác nhận vị trí</button>
+</div>
+<hr style="border:0;border-top:1px solid #e8edf2;margin:16px 0">
+<h2>2. Vật liệu tại vị trí này</h2>
+<label for="materialCode">Mã vật liệu / nội dung QR</label>
+<input id="materialCode" placeholder="Quét QR vật liệu" autocomplete="off">
+<div class="actions">
+<button class="primary" id="scanMaterial">Quét QR vật liệu</button>
+<button class="secondary" id="stopScan" disabled>Dừng camera</button>
+</div>
+<video id="video" playsinline muted></video>
+<div id="status">Quét vị trí trước, sau đó quét mã vật liệu. Camera cần quyền truy cập và HTTPS.</div>
+<label for="qty">Số lượng thực tế</label>
+<input id="qty" type="number" min="0" step="any" value="1" inputmode="decimal">
+<div class="row">
+<div><label for="checker">Người kiểm kê</label><input id="checker" placeholder="Tên nhân viên"></div>
+<div><label for="unit">Đơn vị</label><input id="unit" placeholder="PCS / SET / ROLL"></div>
+</div>
+<label for="note">Ghi chú</label><textarea id="note" placeholder="Ghi chú nếu có..."></textarea>
+<div class="actions"><button class="primary" id="add">Lưu kiểm kê</button><button class="secondary" id="clearForm">Xóa vật liệu</button></div>
+</section>
+
+<section class="card">
+<h2>3. Tổng quan kiểm kê</h2>
+<div class="stats">
+<div class="stat"><b id="countLocations">0</b><span>Vị trí</span></div>
+<div class="stat"><b id="countCodes">0</b><span>Mã vật liệu</span></div>
+<div class="stat"><b id="totalQty">0</b><span>Tổng số lượng</span></div>
+</div>
+<label for="search">Tìm vị trí hoặc mã vật liệu</label><input id="search" placeholder="Nhập từ khóa để lọc">
+<div class="actions">
+<button class="primary" id="export">Xuất Excel (.xlsx)</button>
+<button class="secondary" id="exportCsv">Xuất CSV</button>
+<button class="danger" id="clearAll">Xóa toàn bộ dữ liệu</button>
+</div>
+<p class="small">Vị trí được giữ nguyên sau mỗi lần lưu vật liệu. Khi chuyển kệ, hãy quét QR vị trí mới. Dữ liệu hiện lưu trên trình duyệt của thiết bị này, chưa đồng bộ giữa nhiều điện thoại.</p>
+</section>
+
+<section class="card wide">
+<h2>4. Danh sách đã kiểm kê</h2>
+<div class="tablewrap"><table><thead><tr><th>STT</th><th>Vị trí</th><th>Mã vật liệu</th><th>Số lượng</th><th>Đơn vị</th><th>Người kiểm</th><th>Thời gian</th><th>Ghi chú</th><th></th></tr></thead><tbody id="tbody"><tr><td colspan="9" class="empty">Chưa có dữ liệu kiểm kê</td></tr></tbody></table></div>
+</section>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+let records=JSON.parse(localStorage.getItem('stocktake_qr_records_v2')||'[]');
+let activeLocation=localStorage.getItem('stocktake_active_location')||'';
+let stream=null,scanTimer=null,detector=null,scanTarget='material';
+const save=()=>localStorage.setItem('stocktake_qr_records_v2',JSON.stringify(records));
+const fmt=n=>Number(n).toLocaleString('vi-VN',{maximumFractionDigits:3});
+function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+function setActiveLocation(v){
+ v=v.trim();if(!v){alert('Vui lòng quét hoặc nhập mã vị trí.');return;}
+ activeLocation=v;localStorage.setItem('stocktake_active_location',v);
+ $('activeLocation').textContent=v;$('locationHint').textContent='Vị trí này sẽ được áp dụng cho các vật liệu tiếp theo.';
+ $('locationCode').value=v;$('materialCode').focus();render();
+}
+function render(){
+ $('activeLocation').textContent=activeLocation||'Chưa quét vị trí';
+ $('locationCode').value=activeLocation;
+ const locs=new Set(records.map(r=>r.location)),codes=new Set(records.map(r=>r.code));
+ $('countLocations').textContent=locs.size;$('countCodes').textContent=codes.size;
+ $('totalQty').textContent=fmt(records.reduce((s,r)=>s+Number(r.qty),0));
+ const q=$('search').value.trim().toLowerCase();
+ const shown=records.map((r,i)=>({...r,index:i})).filter(r=>(r.location+' '+r.code).toLowerCase().includes(q));
+ $('tbody').innerHTML=shown.length?shown.map(r=>`<tr><td>${r.index+1}</td><td>${esc(r.location)}</td><td><b>${esc(r.code)}</b></td><td>${fmt(r.qty)}</td><td>${esc(r.unit)}</td><td>${esc(r.checker)}</td><td>${esc(r.time)}</td><td>${esc(r.note)}</td><td><button class="danger" style="padding:6px 9px" onclick="removeRow(${r.index})">Xóa</button></td></tr>`).join(''):'<tr><td colspan="9" class="empty">Không có dữ liệu phù hợp</td></tr>';
+}
+window.removeRow=i=>{if(confirm('Xóa dòng kiểm kê này?')){records.splice(i,1);save();render();}};
+$('setLocation').onclick=()=>setActiveLocation($('locationCode').value);
+$('locationCode').addEventListener('keydown',e=>{if(e.key==='Enter')setActiveLocation($('locationCode').value);});
+$('add').onclick=()=>{
+ if(!activeLocation){alert('Bước 1: Hãy quét và xác nhận QR vị trí trước.');return;}
+ const code=$('materialCode').value.trim(),qty=Number($('qty').value);
+ if(!code){alert('Bước 2: Vui lòng quét hoặc nhập mã vật liệu.');$('materialCode').focus();return;}
+ if($('qty').value===''||!Number.isFinite(qty)||qty<0){alert('Số lượng không hợp lệ.');return;}
+ records.push({location:activeLocation,code,qty,unit:$('unit').value.trim(),checker:$('checker').value.trim(),note:$('note').value.trim(),time:new Date().toLocaleString('vi-VN')});
+ save();render();$('materialCode').value='';$('qty').value='1';$('note').value='';$('materialCode').focus();
+ $('status').textContent='Đã lưu vật liệu tại '+activeLocation+'. Có thể quét vật liệu tiếp theo hoặc quét vị trí mới.';
+};
+$('clearForm').onclick=()=>{$('materialCode').value='';$('qty').value='1';$('note').value='';$('materialCode').focus();};
+$('search').oninput=render;
+$('clearAll').onclick=()=>{if(confirm('Xóa TOÀN BỘ dữ liệu kiểm kê trên thiết bị này? Không thể hoàn tác.')){records=[];save();render();}};
+function exportRows(){return records.map((r,i)=>({'STT':i+1,'Vị trí':r.location,'Mã vật liệu':r.code,'Số lượng thực tế':r.qty,'Đơn vị':r.unit,'Người kiểm kê':r.checker,'Ngày giờ kiểm kê':r.time,'Ghi chú':r.note}));}
+$('export').onclick=()=>{
+ if(!records.length){alert('Chưa có dữ liệu để xuất.');return;}
+ if(!window.XLSX){alert('Không tải được thư viện Excel. Hãy kiểm tra Internet hoặc dùng Xuất CSV.');return;}
+ const wb=XLSX.utils.book_new();
+ XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(exportRows()),'Chi tiet kiem ke');
+ const sm={};records.forEach(r=>{const k=r.location+'||'+r.code+'||'+r.unit;if(!sm[k])sm[k]={'Vị trí':r.location,'Mã vật liệu':r.code,'Đơn vị':r.unit,'Tổng số lượng thực tế':0,'Số lượt ghi nhận':0};sm[k]['Tổng số lượng thực tế']+=Number(r.qty);sm[k]['Số lượt ghi nhận']++;});
+ XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(Object.values(sm)),'Tong hop');
+ XLSX.writeFile(wb,'Kiem_ke_kho_'+new Date().toISOString().slice(0,10)+'.xlsx');
+};
+$('exportCsv').onclick=()=>{
+ if(!records.length){alert('Chưa có dữ liệu để xuất.');return;}
+ const rows=exportRows(),cols=Object.keys(rows[0]),csv='\uFEFF'+[cols.join(','),...rows.map(r=>cols.map(c=>'"'+String(r[c]??'').replace(/"/g,'""')+'"').join(','))].join('\r\n');
+ const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));a.download='Kiem_ke_kho.csv';a.click();URL.revokeObjectURL(a.href);
+};
+async function stopCamera(){
+ if(scanTimer)clearInterval(scanTimer);scanTimer=null;
+ if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;
+ $('video').srcObject=null;$('video').style.display='none';$('scanLocation').disabled=false;$('scanMaterial').disabled=false;$('stopScan').disabled=true;
+}
+$('stopScan').onclick=stopCamera;
+async function startCamera(target){
+ scanTarget=target;
+ if(!('BarcodeDetector' in window)){ $('status').textContent='Trình duyệt chưa hỗ trợ quét QR trực tiếp. Dùng Chrome Android mới hoặc nhập mã thủ công.';return;}
+ try{
+  detector=new BarcodeDetector({formats:['qr_code']});
+  stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'}},audio:false});
+  $('video').srcObject=stream;$('video').style.display='block';await $('video').play();
+  $('scanLocation').disabled=true;$('scanMaterial').disabled=true;$('stopScan').disabled=false;
+  $('status').textContent=target==='location'?'Đang quét QR vị trí...':'Đang quét QR vật liệu...';
+  scanTimer=setInterval(async()=>{
+   if(!$('video').videoWidth)return;
+   try{const found=await detector.detect($('video'));if(found.length){
+    const value=found[0].rawValue;
+    await stopCamera();
+    if(scanTarget==='location'){ $('locationCode').value=value;setActiveLocation(value);$('status').textContent='Đã nhận diện vị trí. Tiếp tục quét vật liệu.';}
+    else{$('materialCode').value=value;$('status').textContent='Đã quét mã vật liệu. Nhập số lượng rồi bấm Lưu kiểm kê.';$('qty').focus();}
+   }}catch(e){}
+  },350);
+ }catch(e){$('status').textContent='Không mở được camera: '+e.message+'. Hãy cấp quyền camera và dùng HTTPS.';await stopCamera();}
+}
+$('scanLocation').onclick=()=>startCamera('location');
+$('scanMaterial').onclick=()=>{if(!activeLocation){alert('Vui lòng quét vị trí trước.');return;}startCamera('material');};
+render();
+</script>
+</body></html>
